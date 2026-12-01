@@ -65,6 +65,19 @@
   .hl-dint { background: #e1bee7; color: #4a148c; }
   .hl-pal { background: #ffe0b2; color: #bf360c; }
   .hl-inv { background: #ffecb3; color: #8d6e63; }
+
+  /* Golden Gate sites: markers, not defects - solid fill sets them apart from the pastel defect highlights */
+  .hl-bsai { background: #0f766e; color: #fff; }
+  .hl-bsmbi { background: #9d174d; color: #fff; }
+
+  .gg-block { border-top: 1px dashed #e9ecef; padding-top: .75rem; }
+  .gg-label { font-size: .8rem; font-weight: 600; color: #495057; display: inline-flex; align-items: center; }
+  .gg-note { font-size: .78rem; color: #6c757d; line-height: 1.5; }
+  .gg-dot { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; }
+  .gg-dot.bsai { background: #0f766e; }
+  .gg-dot.bsmbi { background: #9d174d; }
+  .finding-chip.sequence-highlighter { cursor: pointer; }
+  .finding-chip.sequence-highlighter:hover { background: #f5f7fa; }
 </style>
 {% endblock %}
 
@@ -83,6 +96,10 @@
       <div>
         <a href="{% url 'tools:download_gene_table' %}" id="downloadButton" class="btn btn-primary"><i class="bi bi-download me-2"></i>Download CSV</a>
       </div>
+    </div>
+    <div class="text-muted small mt-2">
+      <i class="bi bi-scissors me-1"></i>Golden Gate sites (BsaI / BsmBI) are scanned on the submitted sequence only &mdash; vector junctions are evaluated when the order is placed.
+      For any other enzyme, use <a href="{% url 'tools:SplitEnzymeSite' %}">Split Enzyme Site</a>.
     </div>
     <div class="row align-items-center mt-3 g-2">
       <div class="col-lg-7">
@@ -170,6 +187,33 @@
                 <button class="btn btn-sm btn-icon btn-outline-secondary copy-seq" type="button" data-target="#seq-{{ forloop.counter }}" title="Copy sequence"><i class="bi bi-clipboard"></i></button>
               </div>
               <pre class="sequence-text" id="seq-{{ forloop.counter }}">{{ g.sequence }}</pre>
+            </div>
+
+            <!-- Golden Gate sites: a property of our synthesis workflow, not a complexity defect -->
+            <div class="gg-block mt-3">
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <span class="gg-label"><i class="bi bi-scissors me-1"></i>Golden Gate Sites<i class="bi bi-question-circle-fill ms-1 text-muted" data-bs-toggle="tooltip" title="Recognition sites of the enzymes used in our synthesis workflow: BsaI (GGTCTC / GAGACC) and BsmBI (CGTCTC / GAGACG). Both strands are scanned; positions are 1-based. These are a process constraint, not a complexity defect, so they do not affect the score."></i></span>
+                {% if g.bsai_count %}
+                  <span class="finding-chip sequence-highlighter" data-feature="bsai" data-target="#seq-{{ forloop.counter }}" data-raw="sequence: GGTCTC | sequence: GAGACC" title="Hover to highlight BsaI sites">
+                    <span class="gg-dot bsai"></span>BsaI <span class="badge bg-light text-secondary border">{{ g.bsai_count }}</span>
+                  </span>
+                {% else %}
+                  <span class="finding-chip text-muted"><i class="bi bi-check2 text-success"></i>BsaI <span class="badge bg-light text-secondary border">0</span></span>
+                {% endif %}
+                {% if g.bsmbi_count %}
+                  <span class="finding-chip sequence-highlighter" data-feature="bsmbi" data-target="#seq-{{ forloop.counter }}" data-raw="sequence: CGTCTC | sequence: GAGACG" title="Hover to highlight BsmBI sites">
+                    <span class="gg-dot bsmbi"></span>BsmBI <span class="badge bg-light text-secondary border">{{ g.bsmbi_count }}</span>
+                  </span>
+                {% else %}
+                  <span class="finding-chip text-muted"><i class="bi bi-check2 text-success"></i>BsmBI <span class="badge bg-light text-secondary border">0</span></span>
+                {% endif %}
+              </div>
+              {% if g.bsai_sites or g.bsmbi_sites %}
+                <div class="gg-note mt-2">
+                  {% if g.bsai_sites %}<div><span class="fw-semibold">BsaI:</span> {{ g.bsai_sites }}</div>{% endif %}
+                  {% if g.bsmbi_sites %}<div><span class="fw-semibold">BsmBI:</span> {{ g.bsmbi_sites }}</div>{% endif %}
+                </div>
+              {% endif %}
             </div>
 
             <!-- Findings summary row: preview + toggle on the same line -->
@@ -390,6 +434,8 @@
         case 'pal': return 'hl-pal';
         case 'tandem': return 'hl-long';
         case 'inv': return 'hl-inv';
+        case 'bsai': return 'hl-bsai';
+        case 'bsmbi': return 'hl-bsmbi';
         default: return 'bg-warning text-dark';
       }
     }

@@ -8,6 +8,7 @@ from .models import Tool
 from django.contrib.auth.decorators import login_required
 from tools.scripts.AnalysisSequence import convert_gene_table_to_RepeatsFinder_Format, process_gene_table_results
 from tools.scripts.split_enzyme_site import find_enzyme_sites
+from user_center.utils.sequence_processing import get_enzyme_sites
 import pandas as pd
 from Bio import SeqIO
 import zipfile
@@ -370,6 +371,39 @@ def process_fasta_file(fasta_file):
     return gene_table
 
 
+def annotate_golden_gate_sites(df, seq_col='sequence'):
+    """
+    给结果表加上 BsaI / BsmBI 识别位点的数量与位置。
+
+    BsaI / BsmBI 是合成与克隆工艺本身用的酶（Golden Gate），序列内部带位点会影响
+    走哪条处理路线，和序列复杂度无关，所以这里只报事实，不计入 total_penalty_score。
+
+    注意：这里扫的是用户提交的裸序列。实际下单时扫的是载体臂拼接之后的序列
+    （见 user_center.views.build_restriction_scan_sequence），骑在接缝上的位点这里
+    扫不到，因此本页结果仅供参考，不等于下单判定。
+    """
+    if seq_col not in df.columns:
+        return df
+
+    counts = {'BsaI': [], 'BsmBI': []}
+    site_texts = {'BsaI': [], 'BsmBI': []}
+
+    for seq in df[seq_col]:
+        for enzyme in ('BsaI', 'BsmBI'):
+            info = get_enzyme_sites(seq if isinstance(seq, str) else '', enzyme)
+            counts[enzyme].append(info['count'])
+            # 位置转成 1-based，便于和常见序列编辑器对齐
+            site_texts[enzyme].append(
+                ', '.join(f"{p['seq']}@{p['start'] + 1}" for p in info['positions'])
+            )
+
+    df['bsai_count'] = counts['BsaI']
+    df['bsmbi_count'] = counts['BsmBI']
+    df['bsai_sites'] = site_texts['BsaI']
+    df['bsmbi_sites'] = site_texts['BsmBI']
+    return df
+
+
 @login_required
 def SequenceAnalyzer(request):
     if request.method == 'POST':
@@ -383,7 +417,6 @@ def SequenceAnalyzer(request):
             genetable_json = request.POST.get('genetable')
             if not genetable_json:
                 return JsonResponse({'status': 'error', 'message': 'No gene data provided'})
-            
             try:
                 gene_table = json.loads(genetable_json)
                 gene_table = pd.DataFrame(gene_table, columns=['gene_id', 'sequence']).dropna().reset_index(drop=True)
@@ -449,7 +482,10 @@ def SequenceAnalyzer(request):
             'TandemRepeats_penalty_score', 'PalindromeRepeats_penalty_score', 'InvertedRepeats_penalty_score'
         ]
         result_df['total_penalty_score'] = sum(result_df[col] for col in feature_columns).round(2)
-        
+
+        # Golden Gate 位点（BsaI / BsmBI）：只报事实，不进评分
+        result_df = annotate_golden_gate_sites(result_df)
+
         request.session['gene_table'] = result_df.to_dict(orient='records')
         return JsonResponse({'status': 'success', 'redirect_url': '/tools/sequence_analysis_detail/'})    
     return render(request, 'tools/SequenceAnalyzer.html')
